@@ -15,7 +15,8 @@ archive for **reading** the field, Oracle is a system that **speaks** from the s
 > The evidence wiki for 36 pioneers and their subagents run, and there is a
 > [browsable site](#the-browsable-site) that lets you follow every citation.
 > The Discord bot ([`bot/`](bot/)) has been verified in production through `/ask` and all three
-> rounds of `/debate`. On 2026-08-20 a run of [85 performance probes](#measurement--what-has-been-verified)
+> rounds of `/debate`, and on 2026-08-26 the path that leaked the webhook token into error logs was
+> closed (nothing had actually leaked). On 2026-08-20 a run of [85 performance probes](#measurement--what-has-been-verified)
 > confirmed **zero forgery, zero hallucination, and 100% pioneer isolation.**
 >
 > On 2026-08-26 the whole repository was audited (`codex exec`, gpt-5.6-sol, max effort, four areas in
