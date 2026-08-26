@@ -192,6 +192,16 @@ export function checkAnswer({ file, wikiDir, sourcesPath, ctx }) {
       if (marker === "근거없음" && hasRef) {
         findings.push(form(11, speaker, `[근거없음]인데 각주를 달았다: ${label.slice(0, 24)}…`));
       }
+      /**
+       * `CLAUDE.md`는 `[적용]`에 **출발 원리의 각주 필수**를 요구한다. 검사기가 이 마커를
+       * 보지 않아, 각주 하나 없는 추론이 위반 0건으로 통과했다. 근거에서 출발했다는 표시가
+       * 없으면 `[적용]`은 마커만 단 창작과 구분되지 않는다.
+       *
+       * `[근거]`와 같은 형식급이다 — 목록·인용문을 제외하는 구멍을 공유하므로 차단하지 않는다.
+       */
+      if (marker === "적용" && !hasRef) {
+        findings.push(form(13, speaker, `[적용]인데 출발 원리의 각주가 없다: ${label.slice(0, 24)}…`));
+      }
     };
     /** 본문을 만나지 못한 소제목은 그 자리에서 판정한다. 넘길 곳이 없다고 빠져나가지 못한다. */
     const flush = () => {

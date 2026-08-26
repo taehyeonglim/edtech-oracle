@@ -63,9 +63,11 @@ ${body}
 </main>
 </div>
 <footer class="site-foot">
-  <p>모든 서술은 각주로 출처를 인용한다. 티어 <b class="tier tier--A">A</b> 원저작 ·
-     <b class="tier tier--B">B</b> 피어리뷰·학회 기록 ·
-     <b class="tier tier--C">C</b> 백과사전(단독 근거 금지).</p>
+  <!-- 티어 정의의 정본은 CLAUDE.md의 출처 티어 표다. 여기 문구가 그것과 갈라지면
+       독자가 보는 정의와 검사기가 쓰는 정의가 서로 다른 것이 된다. -->
+  <p>모든 서술은 각주로 출처를 인용한다. 티어 <b class="tier tier--A">A</b> 위인 본인의 원저작 ·
+     <b class="tier tier--B">B</b> 후대의 종합서·타인의 학술 문헌·기관 공식 기록 ·
+     <b class="tier tier--C">C</b> 백과사전·일반 참고 자료(단독 근거 금지).</p>
   <p><a href="https://github.com/taehyeonglim/edtech-oracle" class="extlink" target="_blank" rel="noopener noreferrer">GitHub 저장소</a></p>
 </footer>
 </body>

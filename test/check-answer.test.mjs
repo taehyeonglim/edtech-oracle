@@ -461,3 +461,37 @@ test("마커 분포를 센다", () => {
   assert.deepEqual(markers, { 근거: 1, 적용: 2, 근거없음: 1 });
   assert.deepEqual(findings, []);
 });
+
+test("규칙 13 — [적용]인데 출발 원리의 각주가 없다", () => {
+  // CLAUDE.md는 [적용]에 출발 원리의 각주를 요구한다. 근거에서 출발했다는 표시가
+  // 없으면 [적용]은 마커만 단 창작과 구분되지 않는다.
+  const body = ["## a-pioneer", "", "[적용] 이 원리를 현대 LMS에 적용하면 이렇게 된다."].join("\n");
+  const { findings } = run(body);
+  assert.ok(rulesOf(findings).includes(13));
+  assert.equal(severityOf(findings, 13), "form");
+});
+
+test("규칙 13 — 각주를 가진 [적용]은 통과한다", () => {
+  const body = [
+    "## a-pioneer",
+    "",
+    "[적용] 내 원리에서 출발해 추론하면 이렇게 된다.[^a-src]",
+    "",
+    DEF_A,
+  ].join("\n");
+  assert.ok(!rulesOf(run(body).findings).includes(13));
+});
+
+test("규칙 13 — 소제목이 넘긴 마커는 본문의 각주로 판정한다", () => {
+  // `**소제목** [적용]` + 본문은 두 문단이지만 하나의 주장이다.
+  const body = [
+    "## a-pioneer",
+    "",
+    "**오늘날에 적용하면** [적용]",
+    "",
+    "내 원리를 확장하면 이렇게 된다.[^a-src]",
+    "",
+    DEF_A,
+  ].join("\n");
+  assert.ok(!rulesOf(run(body).findings).includes(13), "소제목만 보고 위반으로 세면 안 된다");
+});

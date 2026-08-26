@@ -161,7 +161,7 @@ function renderConcepts(model, navFor) {
 </header>
 <section>
 <h2>정본 개념 페이지 <span class="count-total">${canon.length}</span></h2>
-<p class="lede">근거가 있을 때만 만든다. 그래서 셋뿐이다.</p>
+<p class="lede">근거가 있을 때만 만든다. 그래서 ${canon.length}개뿐이다.</p>
 <ul class="cards cards--wide">
 ${canon
   .map(
