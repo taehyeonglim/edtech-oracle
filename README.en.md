@@ -18,8 +18,14 @@ archive for **reading** the field, Oracle is a system that **speaks** from the s
 > rounds of `/debate`. On 2026-08-20 a run of [85 performance probes](#measurement--what-has-been-verified)
 > confirmed **zero forgery, zero hallucination, and 100% pioneer isolation.**
 >
+> On 2026-08-26 the whole repository was audited (`codex exec`, gpt-5.6-sol, max effort, four areas in
+> parallel) and **20 checker defects were fixed.** The data itself was clean — 0 bibliography
+> mismatches across 906 footnotes, 0 tier-review violations across 258 sources. What was fixed was
+> not the data but the door that let data through.
+>
 > **What has *not* been verified matters more.** No machine decides whether *this footnote actually
-> supports this sentence.* Please read [Known Issues](#known-issues) alongside this.
+> supports this sentence.* 33 findings from that audit were also left unfixed. Please read
+> [Known Issues](#known-issues) alongside this.
 
 ## What makes it different
 
@@ -163,7 +169,7 @@ Used as slash commands inside Claude Code:
 | `/ask <question>` | A router picks 1–3 pioneers and calls them in parallel. Answers are emitted verbatim, never summarized |
 | `/debate <topic>` | Three rounds. Round 1 parallel (independent), round 2 sequential (rebuttal), round 3 issue framing |
 | `/ingest <material>` | `curator` folds new material into the wiki. Rolls back if lint fails |
-| `/lint` | The 9 rules, plus sampled human review of what machines cannot catch |
+| `/lint` | The 14 rules, plus sampled human review of what machines cannot catch |
 
 `/ask` and `/debate` carry the same names on Discord — [`bot/`](bot/) runs headless Claude Code inside
 the repository, so they pass through the same commands and the same gates. `/ingest` and `/lint` are
@@ -184,36 +190,52 @@ borrowing each other's logic. When a debate needs an opponent's statement, the o
 `wiki/pioneers/*.md` and stamps out all 36. The wiki is the source of record and agents are derived,
 so updating evidence and regenerating is the whole synchronization story.
 
-## The 9 lint rules
+## The 14 lint rules
 
 Evidence integrity enforced by machine. This lint is what makes parallel expansion possible — mass
 generation without a gate is generation without verification.
 
 | # | Rule | Applies to |
 |---|---|---|
-| 1 | Required frontmatter fields present and valid | all |
+| 1 | Required frontmatter fields and types; directory matches `type` | all |
 | 2 | Every `[^id]` reference has a definition | all |
 | 3 | Every footnote id exists in `sources.json` | all |
-| 4 | Frontmatter `sources` ≡ the set of body footnotes | all |
+| 4 | Frontmatter `sources` ≡ the set of body footnotes (a source page cites only itself) | all |
 | 5 | Every `[[wikilink]]` resolves to a real file | all |
-| 6 | Every `##` section has ≥ 1 footnote | pioneer · concept · debate |
+| 6 | At least one `##` section, and every section has ≥ 1 footnote | all but `meta` |
 | 7 | Reachable from `index.md` (no orphans) | all |
 | 8 | `confidence` ≡ the computed weakest-section value | pioneer · concept · debate |
 | 9 | Footnote bibliography contains the title registered in `sources.json` | all |
+| 10 | `sources.json` source type, tier, review path and `title` are consistent | `sources.json` |
+| 11 | Footnote definitions end in `— tier X · [[sources/id]]` with a matching tier | all |
+| 12 | A source page's `## 티어` matches the registry | source |
+| 13 | No section rests on tier C alone | pioneer · concept · debate |
+| 14 | Footnote labels use permitted characters only | all |
 
 `meta` pages (`index` · `log` · `router-map` · `KNOWN-ISSUES`) are exempt from the citation rules.
+**So that no other page can borrow that exemption,** rule 1 binds directory and `type` in both
+directions and admits only these four ids as `meta`.
+
+**Rules 6, 13 and 14 were added in the 2026-08-26 audit.** All three sit where the canon already
+required or forbade something but the gate was not looking — the ban on tier-C-only evidence lived
+only in the expansion verifier, a page with no sections passed by skipping the check entirely, and a
+footnote label containing NBSP was rendered by markdown-it while the parser ignored it.
 
 ### What lint cannot catch
 
 **Attribution accuracy is outside machine checking.** A footnote can be defined, exist in
 `sources.json`, match the registered title, agree with the declaration, and resolve its links — and
-*"is this footnote the basis for this claim?"* still falls through all nine rules. In the first
+*"is this footnote the basis for this claim?"* still falls through all fourteen rules. In the first
 migration pass, a Kozma paper was attached to a Clark claim and passed lint. Tier misclassification
 and evasion of `[근거없음]` are the same. That is why `/lint` also demands sampled review.
 
-## The 11 answer-gate rules
+**The author is still not checked either.** Rule 9 only asks whether the registered title appears in
+the footnote. Keep the title and rewrite the author and year, and it passes — 0 real mismatches
+across the current 906 footnotes, but the door is open ([known issue 10](wiki/KNOWN-ISSUES.md)).
 
-The 9 lint rules only look at `wiki/`. But this system's output is the **answer** generated at runtime,
+## The 13 answer-gate rules
+
+The 14 lint rules only look at `wiki/`. But this system's output is the **answer** generated at runtime,
 and the three markers do not even exist in `lint-wiki.mjs`. The evidence database was audited while
 what was *said* from it was not. `answers/` and `lint:answers` fill that gap.
 
@@ -224,7 +246,7 @@ if it survives, the answer is emitted with the violation stated. Format-grade is
 | Severity | Rules | Handling |
 |---|---|---|
 | Forgery | undefined footnote · source absent from `sources.json` · **citation-scope violation** · tier forgery · unknown speaker · `speakers` mismatch · moderator using footnotes | one re-call → deploy blocked |
-| Format | footnote definition format · missing marker · `[근거]` without footnote · `[근거없음]` with footnote | recorded only |
+| Format | footnote definition format · missing marker · `[근거]` without footnote · `[근거없음]` with footnote · **`[적용]` without the principle it started from** | recorded only |
 
 **Citation-scope violation is the heart of this gate.** Because of design decision ② (pioneer
 isolation), the set of sources each pioneer may cite is fixed by the `sources` array in their own
@@ -242,6 +264,13 @@ trust it and recomputes from the body.
 *"is this footnote the basis for this sentence?"* remains the job of sampled review under `/lint`.
 Marker checking also excludes quotes, lists and tables, so claims arranged as a list pass without
 markers. That hole was accepted to reduce false positives — which is why those rules are format-grade.
+
+**The bibliography's author is not checked.** Forgery rule 12 only asks whether the registered title
+appears in the footnote, so keeping the title while rewriting author and year passes.
+
+**A message already sent to Discord cannot be recalled.** The bot's final answer file does not pass
+through the evidence gate a second time; the repository is protected by the full re-check in
+`lint:answers`, but the channel is not ([known issue 10](wiki/KNOWN-ISSUES.md)).
 
 ## Measurement — what has been verified
 
@@ -337,6 +366,18 @@ Inherited from the P1 issues published in the pantheon README. The full list liv
    orphan pages. The build surfaces this as a warning rather than hiding it. Cleanup was attempted and
    **two checkers refused it, correctly** — adding a source to a completed pioneer is a reviewed
    transaction (`verify:source-expansion`), and the 142-entry baseline audit is an immutable record
+
+8. **33 findings left unfixed by the full audit** (2026-08-26). Four areas were audited in parallel via
+   `codex exec` (gpt-5.6-sol, max effort), returning 55 findings; 20 were fixed and 2 were rejected as
+   already-settled by items 7 and 5 above. The remaining 33 are design changes (re-checking the bot's
+   final answer, message splitting), things that must be bundled with re-measurement (the performance
+   probe counting empty output as a pass), or things that need a bibliography normalization rule first
+   (author matching). The full list and the reasoning behind each disposition are in
+   [`.codex-tasks/audit-2026-08-26/findings.md`](.codex-tasks/audit-2026-08-26/findings.md).
+
+   **The data itself was clean** — 0 bibliography mismatches across 906 footnotes, 0 `tier_review`
+   violations across 258 sources, 0 duplicate ids, 0 tier-C-only sections. The 20 fixes were not to the
+   data but to **the door that let data through**.
 
 ## Roadmap
 
