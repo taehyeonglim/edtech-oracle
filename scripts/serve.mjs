@@ -51,8 +51,10 @@ export function serve({ root = "dist", port = 4173 } = {}) {
       res.end(String(err));
     }
   });
-  server.listen(port, () => {
-    console.log(`http://localhost:${port}/  (${root}/ 를 서빙 중, Ctrl+C로 종료)`);
+  // host를 생략하면 루프백이 아니라 모든 인터페이스에 바인딩된다. 안내는 localhost라고
+  // 하면서 실제로는 같은 네트워크의 다른 기기가 미리보기를 열 수 있는 상태였다.
+  server.listen(port, "127.0.0.1", () => {
+    console.log(`http://127.0.0.1:${port}/  (${root}/ 를 서빙 중, Ctrl+C로 종료)`);
   });
   return server;
 }

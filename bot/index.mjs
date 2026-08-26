@@ -32,6 +32,7 @@ import { runClaude, snapshotAnswers, findAnswer, makeSpeakerWatcher } from "./ru
 import { gateSection, sameText } from "./gate.mjs";
 import { claimSingleInstance, DEFAULT_GUARD_PORT } from "./single-instance.mjs";
 import { render, checkSummary } from "./render.mjs";
+import { makeRedactor, makeErrorLine } from "./redact.mjs";
 
 const CONFIG_PATH = new URL("./config.json", import.meta.url);
 
@@ -47,6 +48,15 @@ function loadConfig() {
 
 const config = loadConfig();
 const answersDir = join(config.repo, "answers");
+
+const redact = makeRedactor([config.token, config.webhookUrl]);
+const errorLine = makeErrorLine(redact);
+
+/**
+ * 멘션은 전부 막는다. 위인 발언은 문헌에서 온 문장이지 누군가를 부르는 말이 아니다.
+ * 웹훅은 기본값이 사용자 멘션을 파싱하므로, 본문에 `<@id>` 형태가 섞이면 실제로 알림이 간다.
+ */
+const NO_MENTIONS = { parse: [] };
 
 /**
  * 아바타는 `gen-avatars.py`가 만들어 사이트와 함께 배포한 256px 정사각 이미지다.
@@ -117,6 +127,7 @@ async function postAll(payloads) {
     await webhook.send({
       content: p.content,
       username: p.username,
+      allowedMentions: NO_MENTIONS,
       ...(p.avatarUrl ? { avatarURL: p.avatarUrl } : {}),
     });
     // 웹훅 레이트리밋(5초에 5건)에 걸리면 discord.js가 알아서 기다리지만,
@@ -126,7 +137,8 @@ async function postAll(payloads) {
 }
 
 /** 봇 자신이 보내는 안내·오류. 위인 발언과 섞이지 않게 웹훅을 쓰지 않는다. */
-const say = (channel, content, components = []) => channel.send({ content, components });
+const say = (channel, content, components = []) =>
+  channel.send({ content, components, allowedMentions: NO_MENTIONS });
 
 const mmss = (ms) => {
   const s = Math.floor(ms / 1000);
@@ -197,7 +209,7 @@ async function runAndPost(channel, { prompt, resume, appendSystemPrompt, since =
   // 한 사람의 1/2·2/2가 다른 사람 사이에 끼어 버린다.
   let queue = Promise.resolve();
   const enqueue = (payloads) => {
-    queue = queue.then(() => postAll(payloads)).catch((e) => console.error(`게시 실패: ${e.message}`));
+    queue = queue.then(() => postAll(payloads)).catch((e) => console.error(`게시 실패: ${errorLine(e)}`));
   };
 
   const ctx = loadAnswerContext({ wikiDir: join(config.repo, "wiki"), sourcesPath: join(config.repo, "sources.json") });
@@ -236,7 +248,7 @@ async function runAndPost(channel, { prompt, resume, appendSystemPrompt, since =
     // 조용히 죽지 않는다. 레이트리밋도 폴백 없이 메시지를 그대로 전달한다.
     // **로그에도 남긴다.** 채널로만 보내면 디스코드를 못 보는 자리에서는 원인을 알 수 없다 —
     // 2026-08-20 라운드 2 실패가 정확히 그래서 로그에 아무 흔적이 없었다.
-    console.error(`  [${tag}] 실행 실패 (${Math.round(run.durationMs / 1000)}s, ${run.turns}턴): ${run.error}`);
+    console.error(`  [${tag}] 실행 실패 (${Math.round(run.durationMs / 1000)}s, ${run.turns}턴): ${redact(run.error)}`);
     await say(channel, `실행이 실패했다.\n\`\`\`\n${String(run.error).slice(0, 1800)}\n\`\`\``);
     return { ok: false, file: null, sectionCount: since, sessionId: run.sessionId };
   }
@@ -333,8 +345,8 @@ function armAutoAdvance(id, channel) {
   state.timer = setTimeout(() => {
     if (!debates.has(id)) return;
     advance(id, channel, (next) => stripControls(id, next)).catch((e) => {
-      console.error(e);
-      say(channel, `자동 진행에서 오류가 났다: ${e.message}`).catch(() => {});
+      console.error(errorLine(e));
+      say(channel, `자동 진행에서 오류가 났다: ${redact(e.message)}`).catch(() => {});
     });
   }, DEBATE_AUTO_MS);
 }
@@ -439,8 +451,8 @@ client.on("interactionCreate", async (interaction) => {
     if (interaction.isChatInputCommand()) await onCommand(interaction);
     else if (interaction.isButton()) await onButton(interaction);
   } catch (e) {
-    console.error(e);
-    const note = `봇에서 오류가 났다: ${e.message}`;
+    console.error(errorLine(e));
+    const note = `봇에서 오류가 났다: ${redact(e.message)}`;
     if (interaction.channel) await say(interaction.channel, note).catch(() => {});
   }
 });
