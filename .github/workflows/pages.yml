@@ -32,11 +32,28 @@ jobs:
       - run: npm run lint:answers
       # 게이트 3 — 렌더러·색인 회귀
       - run: npm test
-      # 게이트 4 — 빌드 내부에서 lint를 다시 돌리고 산출물의 내부 링크를 전수 검사한다
+      # 게이트 4 — 출처 확장의 등재 조건과 완료 감사. 로컬에서만 돌아 배포 경로에는 없었다.
+      #            기본 실행은 git을 호출하지 않으므로 얕은 체크아웃에서도 안전하다.
+      - run: npm run verify:source-expansion
+      # 게이트 5 — 빌드 내부에서 lint를 다시 돌리고 산출물의 내부 링크를 전수 검사한다
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+
+  # 봇은 배포 산출물이 아니라 로컬에서 도는 프런트엔드다. 테스트 44개가 CI에서 전혀
+  # 돌지 않아 회귀를 놓치고 있었다. 별도 job으로 둬서 봇 때문에 사이트 배포가 막히지 않게 한다.
+  bot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: bot
+      - run: npm test
+        working-directory: bot
 
   deploy:
     needs: build

@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import matter from "gray-matter";
 import { loadPages, EVIDENCE_TYPES } from "./wiki-parse.mjs";
 import { computeConfidence } from "./confidence.mjs";
 
@@ -41,6 +42,28 @@ function setConfidence(raw, value) {
 }
 
 /**
+ * 편집 결과를 되읽어 의도한 값이 됐는지 확인한다. 문제가 없으면 null.
+ *
+ * 줄 단위 교체는 YAML의 **의미**를 보장하지 못한다. `confidence: >-` 다음 줄에 값이 오는
+ * 블록 스칼라를 헤더만 바꾸면 값이 `"medium high"`가 되고, 앵커(`&level`)를 지우면 다른
+ * 곳의 별칭이 깨지며, 인용된 키(`"confidence":`)는 못 찾아 키가 둘이 된다.
+ * 그런 파일을 **성공으로 집계하면서 손상시키는 것**이 조용한 실패 중에서도 최악이다.
+ */
+function verifyConfidence(next, want) {
+  let data;
+  try {
+    ({ data } = matter(next));
+  } catch (e) {
+    return `편집 결과가 YAML로 파싱되지 않는다: ${String(e.message).split("\n")[0]}`;
+  }
+  const got = data.confidence;
+  if (want === null) {
+    return got === undefined ? null : `confidence가 지워지지 않았다: ${JSON.stringify(got)}`;
+  }
+  return got === want ? null : `편집 결과의 confidence가 ${JSON.stringify(got)}다 (의도: ${want})`;
+}
+
+/**
  * 근거 타입의 confidence를 계산값으로 맞추고, source 페이지에서는 필드를 지운다.
  * lint 규칙 8과 같은 함수를 쓰므로 검증과 갱신이 어긋날 수 없다.
  */
@@ -56,13 +79,16 @@ export function syncConfidence({ wikiDir = "wiki", sourcesPath = "sources.json",
     const raw = readFileSync(p.file, "utf8");
     let next = null;
     let record = null;
+    let want; // 편집 뒤 프론트매터에 있어야 하는 값. null이면 없어야 한다.
 
     if (EVIDENCE_TYPES.has(p.fm.type)) {
       const computed = computeConfidence(p, sourceById);
       if (computed === null || computed === p.fm.confidence) continue;
+      want = computed;
       next = setConfidence(raw, computed);
       record = () => updated.push({ id: p.id, from: p.fm.confidence ?? null, to: computed });
     } else if (p.fm.type === "source" && p.fm.confidence !== undefined) {
+      want = null;
       next = setConfidence(raw, null);
       record = () => removed.push({ id: p.id, from: p.fm.confidence });
     } else {
@@ -72,6 +98,11 @@ export function syncConfidence({ wikiDir = "wiki", sourcesPath = "sources.json",
     // 편집하지 못한 파일을 성공으로 집계하면 조용한 실패가 된다.
     if (next === null) {
       skipped.push({ id: p.id, reason: "프론트매터를 해석할 수 없다" });
+      continue;
+    }
+    const broken = verifyConfidence(next, want);
+    if (broken !== null) {
+      skipped.push({ id: p.id, reason: broken });
       continue;
     }
     record();

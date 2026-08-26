@@ -11,12 +11,28 @@ import {
   PAGE_TYPES,
   EVIDENCE_TYPES,
 } from "./wiki-parse.mjs";
-import { computeConfidence } from "./confidence.mjs";
+import { computeConfidence, findCSoloSections } from "./confidence.mjs";
 
 const REQUIRED_BASE = ["title", "type", "updated"];
 const REQUIRED_EVIDENCE = ["sources", "confidence"];
+/** CLAUDE.md가 pioneer에만 추가로 요구하는 필드. slug는 파생 산출물의 파일명이 된다. */
+const REQUIRED_PIONEER = ["slug", "role", "life", "concepts"];
 const CONFIDENCE = new Set(["high", "medium", "low"]);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+/**
+ * 디렉터리가 곧 타입이다. 이 대응이 없으면 `pioneers/x.md`에 `type: meta`를 적어
+ * 규칙 6·8을 통째로 끌 수 있다 — `meta`는 인용 규칙에서 면제되기 때문이다.
+ */
+const DIR_TYPE = new Map([
+  ["pioneers", "pioneer"],
+  ["concepts", "concept"],
+  ["debates", "debate"],
+  ["sources", "source"],
+]);
+/** 정본이 인정하는 meta 페이지. 전부 위키 루트에 있다. */
+const META_IDS = new Set(["index", "log", "router-map", "KNOWN-ISSUES"]);
+/** 파일명으로 쓸 수 있는 slug. 경로 구분자와 상위 참조를 배제한다. */
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** 기본 모드에서 경고로 낮추는 규칙. 작성 중 상태를 허용한다. */
 const SOFT_RULES = new Set([6, 7]);
 
@@ -52,6 +68,15 @@ export function validateSourceTiers(sources) {
     }
     if (source.type === "연구서" && source.tier !== "B") {
       out.push(sourceFinding(`${label}: 연구서는 tier B여야 한다`));
+    }
+
+    /**
+     * title이 없으면 규칙 9가 `if (title && ...)`에서 통째로 생략된다. 그 출처를 인용한
+     * 각주는 저자·제목을 무엇으로 적든 통과하므로, 레지스트리의 빈 칸 하나가
+     * **날조된 서지를 정본처럼 보이게 하는 통로**가 된다.
+     */
+    if (typeof source.title !== "string" || source.title.trim() === "") {
+      out.push(sourceFinding(`${label}: title이 비어 있다 (규칙 9의 서지 대조가 꺼진다)`));
     }
 
     const audit = source.tier_review;
@@ -90,6 +115,15 @@ function rule1(pages) {
     if (p.fm.updated !== undefined && !DATE_RE.test(asDateString(p.fm.updated))) {
       out.push(find(1, p, `updated는 YYYY-MM-DD여야 함: ${p.fm.updated}`));
     }
+    // 디렉터리와 타입을 양방향으로 묶는다. 한쪽만 보면 위치나 선언 중 하나로 검사를 피한다.
+    const dir = p.id.includes("/") ? p.id.split("/")[0] : null;
+    const expectedType = dir ? DIR_TYPE.get(dir) : null;
+    if (expectedType && p.fm.type !== expectedType) {
+      out.push(find(1, p, `${dir}/ 아래는 type: ${expectedType}여야 한다 (선언: ${p.fm.type})`));
+    }
+    if (p.fm.type === "meta" && !META_IDS.has(p.id)) {
+      out.push(find(1, p, `meta는 정본 4개(${[...META_IDS].join(" · ")})만 허용한다`));
+    }
     if (EVIDENCE_TYPES.has(p.fm.type)) {
       for (const k of REQUIRED_EVIDENCE) {
         if (p.fm[k] === undefined) out.push(find(1, p, `프론트매터 '${k}' 누락`));
@@ -98,6 +132,10 @@ function rule1(pages) {
         out.push(find(1, p, `알 수 없는 confidence: ${p.fm.confidence}`));
       }
     }
+    // sources가 배열이 아니면 asSet()이 조용히 빈 집합으로 바꿔 규칙 4가 통째로 비켜간다.
+    if (p.fm.sources !== undefined && !Array.isArray(p.fm.sources)) {
+      out.push(find(1, p, "sources는 배열이어야 한다"));
+    }
     if (p.fm.type === "source") {
       if (p.fm.sources === undefined) out.push(find(1, p, "프론트매터 'sources' 누락"));
       // 출처 페이지는 자기 자신만 인용하므로 confidence가 그 출처 tier의 재진술이 된다.
@@ -105,7 +143,18 @@ function rule1(pages) {
         out.push(find(1, p, "source 페이지에는 confidence를 두지 않는다 (tier가 이미 강도다)"));
       }
     }
-    if (p.fm.type === "pioneer" && !p.fm.slug) out.push(find(1, p, "pioneer는 slug 필수"));
+    if (p.fm.type === "pioneer") {
+      for (const k of REQUIRED_PIONEER) {
+        if (p.fm[k] === undefined) out.push(find(1, p, `pioneer는 '${k}' 필수`));
+      }
+      if (p.fm.concepts !== undefined && !Array.isArray(p.fm.concepts)) {
+        out.push(find(1, p, "concepts는 배열이어야 한다"));
+      }
+      // slug는 `.claude/agents/<slug>.md`가 된다. 검증하지 않으면 쓰기가 디렉터리를 벗어난다.
+      if (p.fm.slug !== undefined && !SLUG_RE.test(String(p.fm.slug))) {
+        out.push(find(1, p, `slug는 소문자·숫자·하이픈만 쓴다: ${p.fm.slug}`));
+      }
+    }
   }
   return out;
 }
@@ -147,6 +196,20 @@ function rule4(pages) {
         out.push(find(4, p, `본문에서 인용됐으나 sources에 선언되지 않음: ${id}`));
       }
     }
+    /**
+     * 출처 페이지는 자기 자신만 인용한다. 선언과 정의끼리만 맞춰보면 `sources/a.md`가
+     * 통째로 `b`를 인용해도 통과하고, 그 페이지는 `## 티어`에 a의 티어를 적은 채
+     * b의 서지를 보여준다 — 독자가 보는 근거와 페이지가 주장하는 근거가 갈린다.
+     */
+    if (p.fm.type === "source") {
+      const self = p.id.slice("sources/".length);
+      if (declared.size !== 1 || !declared.has(self)) {
+        out.push(find(4, p, `출처 페이지의 sources는 자기 자신(${self})만 담는다`));
+      }
+      if (used.size !== 1 || !used.has(self)) {
+        out.push(find(4, p, `출처 페이지는 자기 자신(${self})만 인용한다`));
+      }
+    }
   }
   return out;
 }
@@ -162,11 +225,23 @@ function rule5(pages) {
   return out;
 }
 
+/**
+ * 인용 규칙에서 면제되는 것은 `meta`뿐이다. source를 함께 면제하면 출처 페이지의
+ * `## 요약`·`## 티어`가 근거 없이 서술돼도 통과한다.
+ *
+ * H2가 하나도 없는 페이지는 이 검사가 빈 배열을 통과시키고 confidence도 `null`이 되어
+ * 규칙 8까지 조용히 빠져나간다. **"검사해서 0건"과 "검사하지 못했다"는 다르다.**
+ */
 function rule6(pages) {
   const out = [];
   for (const p of pages) {
-    if (!EVIDENCE_TYPES.has(p.fm.type)) continue;
-    for (const s of sections(p.body)) {
+    if (p.fm.type === "meta" || !PAGE_TYPES.includes(p.fm.type)) continue;
+    const secs = sections(p.body);
+    if (secs.length === 0) {
+      out.push(find(6, p, "## 섹션이 하나도 없다 (근거 검사가 성립하지 않는다)"));
+      continue;
+    }
+    for (const s of secs) {
       if (s.text.trim() === "") continue;
       if (footnoteRefs(s.text).length === 0) {
         out.push(find(6, p, `각주 없는 섹션: '${s.title}'`));
@@ -200,7 +275,12 @@ function rule8(pages, sourceById) {
   for (const p of pages) {
     if (!EVIDENCE_TYPES.has(p.fm.type)) continue;
     const computed = computeConfidence(p, sourceById);
-    if (computed === null) continue; // 근거를 가진 섹션이 없다. 규칙 6이 잡는다
+    // 계산할 근거가 없는 상태를 조용히 넘기면 선언값이 무엇이든 통과한다.
+    // 규칙 6도 잡지만, 여기서 침묵하면 "검사했고 맞았다"로 보고되는 것이 문제다.
+    if (computed === null) {
+      out.push(find(8, p, `confidence를 계산할 근거가 없다 (선언: ${p.fm.confidence})`));
+      continue;
+    }
     if (p.fm.confidence !== computed) {
       out.push(find(8, p, `confidence는 ${computed}여야 한다 (선언: ${p.fm.confidence})`));
     }
@@ -270,6 +350,19 @@ function rule12(pages, sourceById) {
   return out;
 }
 
+/**
+ * tier C는 단독 근거로 쓸 수 없다 — `CLAUDE.md`의 출처 티어 표에 명시된 제약이다.
+ *
+ * 같은 검사가 `verify-source-expansion.mjs`에 있었지만 완료 감사 경로에만 걸려 있어,
+ * 일반 lint와 배포 게이트는 C 단독 섹션을 `confidence: low`로 정상 통과시켰다.
+ * 정본이 금지한 것을 게이트가 허용하면 그 금지는 문서에만 있는 규칙이 된다.
+ */
+function rule13(pages, sourceById) {
+  return findCSoloSections(pages, sourceById).map((c) =>
+    find(13, { id: c.page }, `tier C 단독 근거 섹션: '${c.section}' (${c.source_ids.join(" · ")})`),
+  );
+}
+
 export function lintWiki({ wikiDir, sourcesPath, strict = false }) {
   const pages = loadPages(wikiDir);
   const sources = JSON.parse(readFileSync(sourcesPath, "utf8"));
@@ -287,6 +380,7 @@ export function lintWiki({ wikiDir, sourcesPath, strict = false }) {
     ...rule9(pages, sourceById),
     ...rule11(pages, sourceById),
     ...rule12(pages, sourceById),
+    ...rule13(pages, sourceById),
   ];
   if (strict) return findings;
   return findings.map((f) => (SOFT_RULES.has(f.rule) ? { ...f, severity: "warn" } : f));

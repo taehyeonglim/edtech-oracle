@@ -1,4 +1,4 @@
-import { sections, footnoteRefs } from "./wiki-parse.mjs";
+import { sections, footnoteRefs, EVIDENCE_TYPES } from "./wiki-parse.mjs";
 
 /** A가 가장 강하다. 값이 작을수록 강한 근거다. */
 const RANK = { A: 0, B: 1, C: 2 };
@@ -26,4 +26,26 @@ export function computeConfidence(page, sourceById) {
     if (strongest > weakest) weakest = strongest;
   }
   return weakest === -1 ? null : LEVEL[weakest];
+}
+
+/**
+ * tier C만으로 받쳐진 섹션을 찾는다. `CLAUDE.md`의 "C는 단독 근거 금지"가 이 함수다.
+ *
+ * 확장 검증과 일반 lint가 같은 판정을 써야 하므로 여기 둔다. 한쪽에만 있으면
+ * 정본이 금지한 상태를 다른 경로가 통과시킨다 — 실제로 그랬다.
+ * 해석되지 않는 id가 섞인 섹션은 판정하지 않는다. 그것은 규칙 3의 관할이다.
+ */
+export function findCSoloSections(pages, sourceById) {
+  const findings = [];
+  for (const page of pages) {
+    if (!EVIDENCE_TYPES.has(page.fm.type)) continue;
+    for (const section of sections(page.body)) {
+      const ids = [...new Set(footnoteRefs(section.text))];
+      if (ids.length === 0) continue;
+      const resolved = ids.map((id) => sourceById.get(id)).filter(Boolean);
+      if (resolved.length !== ids.length || !resolved.every((s) => s.tier === "C")) continue;
+      findings.push({ page: page.id, section: section.title, source_ids: ids.sort() });
+    }
+  }
+  return findings;
 }

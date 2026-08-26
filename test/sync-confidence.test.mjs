@@ -175,3 +175,32 @@ test("이미 맞는 값은 건드리지 않는다", () => {
     skipped: [],
   });
 });
+
+test("블록 스칼라 confidence는 손대지 않고 건너뜀으로 기록한다", () => {
+  // `confidence: >-` 다음 줄에 값이 오면 헤더 한 줄만 바꿔서는 값이 "medium high"가 된다.
+  // 손상시키면서 성공으로 집계하는 것이 조용한 실패 중 최악이다.
+  const raw = [
+    "---",
+    "title: 위인 1",
+    "type: pioneer",
+    "updated: 2026-08-14",
+    "slug: p1",
+    "sources: [a-src, b-src]",
+    "confidence: >-",
+    "  high",
+    "---",
+    "",
+    "## 핵심",
+    "주장[^a-src].",
+    "",
+    "## 연표",
+    "생애[^b-src].",
+    "",
+  ].join("\n");
+  const { wikiDir, sourcesPath } = makeWiki({ "pioneers/p1.md": raw }, SOURCES);
+  const { updated, skipped } = syncConfidence({ wikiDir, sourcesPath });
+  assert.deepEqual(updated, [], "손상된 편집을 갱신으로 세면 안 된다");
+  assert.equal(skipped.length, 1);
+  assert.match(skipped[0].reason, /confidence/);
+  assert.equal(read(wikiDir, "pioneers/p1.md"), raw, "파일은 그대로여야 한다");
+});

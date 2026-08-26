@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { auditCitationYears } from "./audit-citation-years.mjs";
 import { deriveSourceReviewStatus } from "./source-expansion-contracts.mjs";
+import { findCSoloSections } from "./confidence.mjs";
 import { validateSourceTiers } from "./lint-wiki.mjs";
 import {
   footnoteBlocks,
@@ -433,21 +434,11 @@ export function verifyPioneerTransaction({
   return errors;
 }
 
-/** C만 인용한 근거 section을 찾는다. source 페이지 자체는 근거 서술 페이지가 아니므로 제외한다. */
-export function findCSoloSections(pages, sourceById) {
-  const findings = [];
-  for (const page of pages) {
-    if (!EVIDENCE_PAGE_TYPES.has(page.fm.type)) continue;
-    for (const section of sections(page.body)) {
-      const ids = [...new Set(footnoteRefs(section.text))];
-      if (ids.length === 0) continue;
-      const resolved = ids.map((id) => sourceById.get(id)).filter(Boolean);
-      if (resolved.length !== ids.length || !resolved.every((source) => source.tier === "C")) continue;
-      findings.push({ page: page.id, section: section.title, source_ids: ids.sort() });
-    }
-  }
-  return findings;
-}
+/**
+ * C만 인용한 근거 section을 찾는다. 판정은 `confidence.mjs`에 있다 — 일반 lint(규칙 13)와
+ * 이 확장 검증이 같은 술어를 써야 한다. 여기서 재수출하는 것은 기존 호출자를 위해서다.
+ */
+export { findCSoloSections };
 
 function foreignTierACandidates(newSources, audits) {
   const owners = sourceOwnership(audits);

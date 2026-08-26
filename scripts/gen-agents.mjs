@@ -70,12 +70,46 @@ ${readable}
 `;
 }
 
+/** 파일명으로 쓸 수 있는 slug. lint 규칙 1과 같은 형태를 요구한다. */
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/**
+ * 쓰기 전에 전부 검증한다. 이 함수는 기존 에이전트를 **먼저 지우고** 쓰므로,
+ * 중간에 실패하면 36개를 잃은 채 끝난다. 부분 실패가 복구 불가능한 상태를 남기면 안 된다.
+ */
+function validateSlugs(pioneers) {
+  const errors = [];
+  const seen = new Map();
+  for (const p of pioneers) {
+    if (p.fm.type !== "pioneer") {
+      errors.push(`${p.id}: type이 pioneer가 아니다 (${p.fm.type})`);
+      continue;
+    }
+    const slug = p.fm.slug;
+    if (typeof slug !== "string" || !SLUG_RE.test(slug)) {
+      errors.push(`${p.id}: 파일명으로 쓸 수 없는 slug: ${slug}`);
+      continue;
+    }
+    if (STATIC_AGENTS.includes(slug)) errors.push(`${p.id}: 정적 에이전트와 이름이 겹친다: ${slug}`);
+    if (seen.has(slug)) errors.push(`${p.id}: slug가 ${seen.get(slug)}와 중복된다: ${slug}`);
+    seen.set(slug, p.id);
+  }
+  return errors;
+}
+
 function cli() {
+  const pioneers = loadPages("wiki/pioneers");
+  const errors = validateSlugs(pioneers);
+  if (errors.length > 0) {
+    for (const e of errors) console.error(`ERROR ${e}`);
+    console.error(`slug 검증 실패 ${errors.length}건 — 아무것도 쓰지 않았다`);
+    process.exit(1);
+  }
+
   for (const name of readdirSync(AGENTS_DIR)) {
     if (name.endsWith(".md")) unlinkSync(join(AGENTS_DIR, name));
   }
 
-  const pioneers = loadPages("wiki/pioneers");
   for (const p of pioneers) {
     writeFileSync(join(AGENTS_DIR, `${p.fm.slug}.md`), buildAgent(p), "utf8");
   }

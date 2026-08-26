@@ -22,6 +22,39 @@ const DEF_RE = new RegExp(`^${INDENT}\\[\\^([^\\]\\s]+)\\]:`, "gm");
 const REF_RE = /\[\^([^\]\s]+)\](?!:)/g;
 const LINK_RE = /\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g;
 
+/** 펜스 여닫이. CommonMark는 3칸까지 들여쓴 ``` 과 ~~~ 를 펜스로 인정한다. */
+const FENCE_RE = new RegExp(`^${INDENT}(\`{3,}|~{3,})`);
+/** 각주 정의의 연속 줄을 끊는 블록 시작. 들여쓰여 있어도 렌더러는 새 블록으로 읽는다. */
+const BLOCK_START_RE = new RegExp(`^${INDENT}(#{1,6}\\s|\`{3,}|~{3,})`);
+
+/**
+ * 펜스 코드블록 안의 줄을 빈 줄로 바꾼다. 줄 수를 보존해 뒤따르는 파서가 그대로 쓴다.
+ *
+ * 렌더러는 펜스 안의 `[^id]:`를 각주로 만들지 않는다. 검사기가 그것을 근거로 세면
+ * **렌더된 페이지에 없는 각주가 confidence를 올린다** — 근거가 없는데 있다고 표시하는,
+ * 이 스키마가 가장 경계하는 실패다. 규칙 2·3·4·6·8·9·11이 전부 이 결과를 공유한다.
+ */
+export function stripCodeFences(body) {
+  const out = [];
+  let fence = null;
+  for (const line of body.split(EOL_RE)) {
+    const m = FENCE_RE.exec(line);
+    if (fence) {
+      out.push("");
+      // 닫는 펜스는 같은 문자이고 열 때보다 짧지 않아야 한다 (CommonMark)
+      if (m && m[1][0] === fence.char && m[1].length >= fence.len) fence = null;
+      continue;
+    }
+    if (m) {
+      fence = { char: m[1][0], len: m[1].length };
+      out.push("");
+      continue;
+    }
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
 function walk(dir) {
   const out = [];
   for (const name of readdirSync(dir)) {
@@ -44,20 +77,23 @@ export function loadPages(wikiDir) {
   });
 }
 
-export const footnoteDefs = (body) => [...body.matchAll(DEF_RE)].map((m) => m[1]);
-export const footnoteRefs = (body) => [...body.matchAll(REF_RE)].map((m) => m[1]);
-export const wikilinks = (body) => [...body.matchAll(LINK_RE)].map((m) => m[1].trim());
+export const footnoteDefs = (body) => [...stripCodeFences(body).matchAll(DEF_RE)].map((m) => m[1]);
+export const footnoteRefs = (body) => [...stripCodeFences(body).matchAll(REF_RE)].map((m) => m[1]);
+export const wikilinks = (body) =>
+  [...stripCodeFences(body).matchAll(LINK_RE)].map((m) => m[1].trim());
 
 /** 각주 정의 블록(정의 줄 + 들여쓴 연속 줄)을 제거한다. 인용 밀도 계산 전처리. */
 export function stripFootnoteDefs(body) {
   const out = [];
   let inDef = false;
-  for (const line of body.split(EOL_RE)) {
+  for (const line of stripCodeFences(body).split(EOL_RE)) {
     if (DEF_LINE_RE.test(line)) {
       inDef = true;
       continue;
     }
-    if (inDef && (/^\s+\S/.test(line) || line.trim() === "")) continue;
+    // 들여쓴 헤딩·펜스는 렌더러가 새 블록으로 읽는다. 정의의 연속 줄로 삼키면
+    // 그 뒤의 섹션이 검사에서 통째로 사라져 무인용 섹션이 앞 섹션에 합쳐진다.
+    if (inDef && !BLOCK_START_RE.test(line) && (/^\s+\S/.test(line) || line.trim() === "")) continue;
     inDef = false;
     out.push(line);
   }
@@ -68,14 +104,14 @@ export function stripFootnoteDefs(body) {
 export function footnoteBlocks(text) {
   const out = [];
   let cur = null;
-  for (const line of text.split(EOL_RE)) {
+  for (const line of stripCodeFences(text).split(EOL_RE)) {
     const m = DEF_LINE_RE.exec(line);
     if (m) {
       cur = { id: m[1], lines: [line] };
       out.push(cur);
       continue;
     }
-    if (cur && (/^\s+\S/.test(line) || line.trim() === "")) {
+    if (cur && !BLOCK_START_RE.test(line) && (/^\s+\S/.test(line) || line.trim() === "")) {
       cur.lines.push(line);
       continue;
     }

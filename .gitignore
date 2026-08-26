@@ -6,6 +6,9 @@ node_modules/
 .DS_Store
 *.log
 
+# 파이썬 바이트코드 캐시. gen-avatars.py를 돌리면 생긴다 — 산출물이지 소스가 아니다.
+__pycache__/
+
 # 사이트 빌드 산출물. CI가 매번 다시 만든다. 손으로 쓴 자산은 web/에 있고 커밋한다.
 dist/
 

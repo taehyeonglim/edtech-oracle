@@ -35,7 +35,8 @@ const INDEX = page({
 const GOOD_PIONEER = page({
   type: "pioneer",
   title: "위인 1",
-  extra: "slug: p1\nsources: [a-src]\nconfidence: high",
+  extra:
+    "slug: p1\nrole: 역할\nlife: 1900—1980\nconcepts: [개념]\nsources: [a-src]\nconfidence: high",
   body: "## 핵심 주장\n주장이다[^a-src].\n\n[^a-src]: 저자 A. 제목 A. — tier A · [[sources/a-src]]\n",
 });
 
@@ -223,7 +224,8 @@ test("기본 모드는 규칙 6·7을 경고로 낮춘다", () => {
   const bad = page({
     type: "pioneer",
     title: "위인 1",
-    extra: "slug: p1\nsources: [a-src]\nconfidence: high",
+    extra:
+      "slug: p1\nrole: 역할\nlife: 1900—1980\nconcepts: [개념]\nsources: [a-src]\nconfidence: high",
     body: "## 근거 없는 절\n서술.\n\n## 근거 있는 절\n주장[^a-src].\n\n[^a-src]: 저자 A. 제목 A. — tier A · [[sources/a-src]]\n",
   });
   const findings = run({ "pioneers/p1.md": bad }, { strict: false });
@@ -260,4 +262,161 @@ test("규칙 10 — 모든 출처에는 판정 경로와 근거가 있어야 한
       (f) => f.rule === 10 && f.message.includes("tier_review 누락"),
     ),
   );
+});
+
+test("규칙 1 — pioneers/ 아래에 type: meta를 써서 근거 검사를 끌 수 없다", () => {
+  // meta는 인용 규칙에서 면제된다. 디렉터리와 타입을 묶지 않으면 그 면제가
+  // 아무 페이지나 끌어 쓸 수 있는 스위치가 된다.
+  const bad = page({
+    type: "meta",
+    title: "위인 1",
+    extra: "slug: p1",
+    body: "## 핵심 주장\n각주 없는 주장이다.\n",
+  });
+  const findings = run({ "pioneers/p1.md": bad });
+  assert.ok(findings.some((f) => f.rule === 1 && f.message.includes("type: pioneer")));
+});
+
+test("규칙 1 — meta는 정본 4개 id만 허용한다", () => {
+  const findings = run({
+    "index.md": page({
+      type: "meta",
+      title: "색인",
+      body: "## 위인\n- [[pioneers/p1]]\n- [[아무거나]]\n",
+    }),
+    "아무거나.md": page({ type: "meta", title: "아무거나", body: "## 절\n서술.\n" }),
+  });
+  assert.ok(findings.some((f) => f.rule === 1 && f.message.includes("정본 4개")));
+});
+
+test("규칙 1 — pioneer의 role·life·concepts 누락을 잡는다", () => {
+  const bad = page({
+    type: "pioneer",
+    title: "위인 1",
+    extra: "slug: p1\nsources: [a-src]\nconfidence: high",
+    body: "## 핵심 주장\n주장[^a-src].\n\n[^a-src]: 저자 A. 제목 A. — tier A · [[sources/a-src]]\n",
+  });
+  const msgs = run({ "pioneers/p1.md": bad })
+    .filter((f) => f.rule === 1)
+    .map((f) => f.message);
+  for (const k of ["role", "life", "concepts"]) {
+    assert.ok(msgs.some((m) => m.includes(k)), `${k} 누락을 잡아야 한다`);
+  }
+});
+
+test("규칙 1 — slug가 경로를 벗어나면 잡는다", () => {
+  // slug는 `.claude/agents/<slug>.md`가 된다. 검증하지 않으면 쓰기가 디렉터리 밖으로 나간다.
+  const bad = page({
+    type: "pioneer",
+    title: "위인 1",
+    extra:
+      "slug: ../../CLAUDE\nrole: 역할\nlife: 1900—1980\nconcepts: [개념]\nsources: [a-src]\nconfidence: high",
+    body: "## 핵심 주장\n주장[^a-src].\n\n[^a-src]: 저자 A. 제목 A. — tier A · [[sources/a-src]]\n",
+  });
+  assert.ok(run({ "pioneers/p1.md": bad }).some((f) => f.rule === 1 && f.message.includes("slug")));
+});
+
+test("규칙 1 — sources가 배열이 아니면 잡는다", () => {
+  // 배열이 아니면 asSet()이 조용히 빈 집합으로 바꿔 규칙 4가 통째로 비켜간다.
+  const bad = page({
+    type: "pioneer",
+    title: "위인 1",
+    extra:
+      "slug: p1\nrole: 역할\nlife: 1900—1980\nconcepts: [개념]\nsources: a-src\nconfidence: high",
+    body: "## 핵심 주장\n주장[^a-src].\n\n[^a-src]: 저자 A. 제목 A. — tier A · [[sources/a-src]]\n",
+  });
+  assert.ok(run({ "pioneers/p1.md": bad }).some((f) => f.rule === 1 && f.message.includes("배열")));
+});
+
+test("규칙 4 — 출처 페이지는 자기 자신만 인용한다", () => {
+  const b = {
+    ...SOURCES[0],
+    id: "b-src",
+    title: "제목 B",
+  };
+  const findings = run(
+    {
+      "index.md": page({
+        type: "meta",
+        title: "색인",
+        body: "## 목록\n- [[pioneers/p1]]\n- [[sources/a-src]]\n- [[sources/b-src]]\n",
+      }),
+      // a-src 페이지가 b-src를 인용한다. 독자는 b의 서지를 보는데 페이지는 a라고 주장한다.
+      "sources/a-src.md": page({
+        type: "source",
+        title: "제목 A",
+        extra: "sources: [b-src]",
+        body: "## 요약\n요약[^b-src].\n\n## 티어\n\n**A** — 판정[^b-src]\n\n[^b-src]: 저자 A. 제목 B. — tier A · [[sources/b-src]]\n",
+      }),
+      "sources/b-src.md": page({
+        type: "source",
+        title: "제목 B",
+        extra: "sources: [b-src]",
+        body: "## 요약\n요약[^b-src].\n\n## 티어\n\n**A** — 판정[^b-src]\n\n[^b-src]: 저자 A. 제목 B. — tier A · [[sources/b-src]]\n",
+      }),
+    },
+    { sources: [...SOURCES, b] },
+  );
+  assert.ok(findings.some((f) => f.rule === 4 && f.message.includes("자기 자신")));
+});
+
+test("규칙 6 — 출처 페이지의 무각주 섹션도 잡는다", () => {
+  const bad = page({
+    type: "source",
+    title: "제목 A",
+    extra: "sources: [a-src]",
+    body: "## 요약\n각주 없는 요약이다.\n\n## 티어\n\n**A** — 판정[^a-src]\n\n[^a-src]: 저자 A. 제목 A. — tier A · [[sources/a-src]]\n",
+  });
+  assert.ok(
+    run({ "sources/a-src.md": bad }).some((f) => f.rule === 6 && f.message.includes("요약")),
+  );
+});
+
+test("규칙 6 — ## 섹션이 하나도 없으면 검사가 성립하지 않는다고 말한다", () => {
+  // 침묵하면 confidence까지 null이 되어 선언값이 무엇이든 통과한다.
+  const bad = page({
+    type: "pioneer",
+    title: "위인 1",
+    extra:
+      "slug: p1\nrole: 역할\nlife: 1900—1980\nconcepts: [개념]\nsources: []\nconfidence: high",
+    body: "어떤 섹션에도 속하지 않은 무근거 주장이다.\n",
+  });
+  const findings = run({ "pioneers/p1.md": bad });
+  assert.ok(findings.some((f) => f.rule === 6 && f.message.includes("섹션이 하나도 없다")));
+  assert.ok(findings.some((f) => f.rule === 8 && f.message.includes("계산할 근거가 없다")));
+});
+
+test("규칙 10 — 레지스트리 title이 비면 서지 대조가 꺼지므로 잡는다", () => {
+  const noTitle = { ...SOURCES[0] };
+  delete noTitle.title;
+  assert.ok(
+    run({}, { sources: [noTitle, SOURCES[1]] }).some(
+      (f) => f.rule === 10 && f.message.includes("title"),
+    ),
+  );
+});
+
+test("규칙 13 — tier C 단독 근거 섹션은 confidence low여도 위반이다", () => {
+  const bad = page({
+    type: "pioneer",
+    title: "위인 1",
+    extra:
+      "slug: p1\nrole: 역할\nlife: 1900—1980\nconcepts: [개념]\nsources: [c-src]\nconfidence: low",
+    body: "## 생애\n주장[^c-src].\n\n[^c-src]: 저자 C. 제목 C. — tier C · [[sources/c-src]]\n",
+  });
+  const findings = run({
+    "index.md": page({
+      type: "meta",
+      title: "색인",
+      body: "## 목록\n- [[pioneers/p1]]\n- [[sources/a-src]]\n- [[sources/c-src]]\n",
+    }),
+    "pioneers/p1.md": bad,
+    "sources/c-src.md": page({
+      type: "source",
+      title: "제목 C",
+      extra: "sources: [c-src]",
+      body: "## 요약\n요약[^c-src].\n\n## 티어\n\n**C** — 판정[^c-src]\n\n[^c-src]: 저자 C. 제목 C. — tier C · [[sources/c-src]]\n",
+    }),
+  });
+  assert.ok(findings.some((f) => f.rule === 13 && f.message.includes("생애")));
 });
