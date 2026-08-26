@@ -34,10 +34,19 @@ const BLOCK_START_RE = new RegExp(`^${INDENT}(#{1,6}\\s|\`{3,}|~{3,})`);
  * **렌더된 페이지에 없는 각주가 confidence를 올린다** — 근거가 없는데 있다고 표시하는,
  * 이 스키마가 가장 경계하는 실패다. 규칙 2·3·4·6·8·9·11이 전부 이 결과를 공유한다.
  */
+/**
+ * 인라인 코드(`` `...` ``) 안을 공백으로 덮는다. 길이를 보존해 열 위치가 흔들리지 않는다.
+ *
+ * 렌더러는 `` `[^gagne-1965]` ``를 각주 링크가 아니라 코드 문자열로 그린다. 검사기가
+ * 그것을 인용으로 세면 렌더된 각주가 없는 `[근거]` 문장이 통과한다.
+ */
+const maskInlineCode = (line) =>
+  line.replace(/(`+)(?:[^`]|(?!\1)`)*\1/g, (m) => " ".repeat(m.length));
+
 export function stripCodeFences(body) {
   const out = [];
   let fence = null;
-  for (const line of body.split(EOL_RE)) {
+  for (const line of normalizeEol(body).split(EOL_RE)) {
     const m = FENCE_RE.exec(line);
     if (fence) {
       out.push("");
@@ -50,7 +59,7 @@ export function stripCodeFences(body) {
       out.push("");
       continue;
     }
-    out.push(line);
+    out.push(maskInlineCode(line));
   }
   return out.join("\n");
 }
@@ -65,9 +74,17 @@ function walk(dir) {
   return out;
 }
 
+/**
+ * 줄바꿈을 LF로 통일한다. 검사기는 `\r?\n`으로 줄을 자르지만 markdown-it과
+ * CommonMark는 단독 `\r`도 줄 경계로 읽는다. 그 차이 때문에 lone CR 본문은
+ * 섹션·각주 블록이 **전부 빈 결과**가 되고, 렌더된 페이지에는 헤딩과 각주가 나온다.
+ * 검사가 0건인 것과 검사할 것이 없는 것이 구분되지 않는 상태였다.
+ */
+export const normalizeEol = (s) => String(s).replace(/\r\n?/g, "\n");
+
 export function loadPages(wikiDir) {
   return walk(wikiDir).map((file) => {
-    const { data, content } = matter(readFileSync(file, "utf8"));
+    const { data, content } = matter(normalizeEol(readFileSync(file, "utf8")));
     return {
       id: relative(wikiDir, file).replace(/\.md$/, "").split("\\").join("/"),
       file,

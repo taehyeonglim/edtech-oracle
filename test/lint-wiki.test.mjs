@@ -420,3 +420,32 @@ test("규칙 13 — tier C 단독 근거 섹션은 confidence low여도 위반�
   });
   assert.ok(findings.some((f) => f.rule === 13 && f.message.includes("생애")));
 });
+
+test("규칙 14 — NBSP가 든 각주 라벨은 파서만 무시하고 렌더러는 그린다", () => {
+  // markdown-it-footnote는 ASCII 공백만 거부한다. 파서의 [^\]\s]+ 는 JS \s가 NBSP를
+  // 포함해 그 각주를 통째로 무시하므로, 규칙 3·4가 보지 못한 인용이 공개된다.
+  const bad = page({
+    type: "pioneer",
+    title: "위인 1",
+    extra:
+      "slug: p1\nrole: 역할\nlife: 1900—1980\nconcepts: [개념]\nsources: [a-src]\nconfidence: high",
+    body:
+      "## 핵심 주장\n주장[^a-src]. 그리고 숨은 인용[^x y].\n\n" +
+      "[^a-src]: 저자 A. 제목 A. — tier A · [[sources/a-src]]\n" +
+      "[^x y]: 조작 서지 — tier A · [[sources/a-src]]\n",
+  });
+  assert.ok(run({ "pioneers/p1.md": bad }).some((f) => f.rule === 14));
+});
+
+test("규칙 14 — 코드블록 안의 각주 예시는 라벨 검사 대상이 아니다", () => {
+  const ok = page({
+    type: "pioneer",
+    title: "위인 1",
+    extra:
+      "slug: p1\nrole: 역할\nlife: 1900—1980\nconcepts: [개념]\nsources: [a-src]\nconfidence: high",
+    body:
+      "## 핵심 주장\n주장[^a-src].\n\n```\n[^쓸 수 없는 라벨]: 예시일 뿐이다\n```\n\n" +
+      "[^a-src]: 저자 A. 제목 A. — tier A · [[sources/a-src]]\n",
+  });
+  assert.ok(!run({ "pioneers/p1.md": ok }).some((f) => f.rule === 14));
+});

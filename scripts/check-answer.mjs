@@ -6,6 +6,8 @@ import {
   footnoteRefs,
   footnoteBlocks,
   stripFootnoteDefs,
+  stripCodeFences,
+  normalizeEol,
   asDateString,
 } from "./wiki-parse.mjs";
 
@@ -79,13 +81,26 @@ const form = (rule, speaker, message) => ({ rule, severity: "form", speaker, mes
 export function speakerSections(body) {
   const out = [];
   let cur = null;
-  for (const line of body.split(EOL_RE)) {
-    const m = HEADING_RE.exec(line);
+  /**
+   * 화자 경계는 **코드블록을 걷어낸 텍스트로 판정한다.**
+   *
+   * 펜스 안의 `## slug`가 화자 전환으로 읽히면, 렌더러에서는 앞 화자의 문장인 것이
+   * 검사기에서는 다른 위인의 발언이 되어 **그 위인의 전용 출처를 인용할 수 있게 된다.**
+   * 규칙 3(인용 범위)이 통째로 뒤집히는 경로다.
+   *
+   * 내용은 원본 줄을 담는다 — 로그에 나가는 문구가 마스킹된 텍스트면 읽을 수 없다.
+   * 각주 계산은 footnoteRefs가 내부에서 다시 걷어내므로 안전하다.
+   */
+  const src = normalizeEol(body);
+  const raw = src.split("\n");
+  const masked = stripCodeFences(src).split("\n");
+  for (let i = 0; i < raw.length; i++) {
+    const m = HEADING_RE.exec(masked[i] ?? "");
     if (m) {
       cur = { speaker: m[1].trim(), lines: [] };
       out.push(cur);
     } else if (cur) {
-      cur.lines.push(line);
+      cur.lines.push(raw[i]);
     }
   }
   return out.map((s) => ({ speaker: s.speaker, text: s.lines.join("\n") }));

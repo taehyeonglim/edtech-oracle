@@ -8,6 +8,7 @@ import {
   wikilinks,
   sections,
   asDateString,
+  stripCodeFences,
   PAGE_TYPES,
   EVIDENCE_TYPES,
 } from "./wiki-parse.mjs";
@@ -363,6 +364,31 @@ function rule13(pages, sourceById) {
   );
 }
 
+/** 각주 라벨로 허용하는 문자. sources.json의 id와 같은 집합이다. */
+const LABEL_RE = /^[A-Za-z0-9._-]+$/;
+/** 라벨 안에 무엇이 들었든 일단 잡는다. 엄격한 파서가 놓치는 것을 찾는 것이 목적이다. */
+const LOOSE_FOOTNOTE_RE = /\[\^([^\]\n]+)\]/g;
+
+/**
+ * 각주 라벨은 정해진 문자만 쓴다.
+ *
+ * markdown-it-footnote는 ASCII 공백만 거부하므로 NBSP(U+00A0)가 든 라벨도 각주로
+ * **렌더한다.** 반면 파서의 `[^\]\s]+`는 JS `\s`가 NBSP를 포함해 그 각주를 통째로
+ * 무시한다. 그 틈으로 프론트매터에 없는 출처를 인용한 각주가 공개된다 —
+ * 규칙 3·4가 그 각주를 보지 못한 채로.
+ */
+function rule14(pages) {
+  const out = [];
+  for (const p of pages) {
+    for (const m of stripCodeFences(p.body).matchAll(LOOSE_FOOTNOTE_RE)) {
+      if (!LABEL_RE.test(m[1])) {
+        out.push(find(14, p, `각주 라벨에 쓸 수 없는 문자가 있다: [^${m[1]}]`));
+      }
+    }
+  }
+  return out;
+}
+
 export function lintWiki({ wikiDir, sourcesPath, strict = false }) {
   const pages = loadPages(wikiDir);
   const sources = JSON.parse(readFileSync(sourcesPath, "utf8"));
@@ -381,6 +407,7 @@ export function lintWiki({ wikiDir, sourcesPath, strict = false }) {
     ...rule11(pages, sourceById),
     ...rule12(pages, sourceById),
     ...rule13(pages, sourceById),
+    ...rule14(pages),
   ];
   if (strict) return findings;
   return findings.map((f) => (SOFT_RULES.has(f.rule) ? { ...f, severity: "warn" } : f));

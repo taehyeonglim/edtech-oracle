@@ -495,3 +495,32 @@ test("규칙 13 — 소제목이 넘긴 마커는 본문의 각주로 판정한�
   ].join("\n");
   assert.ok(!rulesOf(run(body).findings).includes(13), "소제목만 보고 위반으로 세면 안 된다");
 });
+
+test("코드블록 안의 ## 는 화자 전환이 아니다 — 인용 허용목록을 바꿀 수 없다", () => {
+  // 펜스 안의 `## other-pioneer`가 화자로 읽히면, 렌더러에서는 앞 화자의 문장인 것이
+  // 검사기에서는 다른 위인의 발언이 되어 그 위인의 전용 출처를 인용할 수 있게 된다.
+  const body = [
+    "## a-pioneer",
+    "",
+    "[근거] 내 주장이다.[^a-src]",
+    "",
+    "```md",
+    "## b-pioneer",
+    "```",
+    "",
+    "[근거] 이 문장은 여전히 a-pioneer의 것이다.[^a-src]",
+    "",
+    DEF_A,
+  ].join("\n");
+  const { findings } = run(body);
+  const speakers = new Set(findings.map((f) => f.speaker));
+  assert.ok(!speakers.has("b-pioneer"), "코드블록 안 헤딩이 화자가 되면 안 된다");
+});
+
+test("인라인 코드로 적은 각주는 인용으로 세지 않는다", () => {
+  // 렌더러는 `[^a-src]`를 각주 링크가 아니라 코드 문자열로 그린다. 그것을 인용으로
+  // 세면 렌더된 각주가 없는 [근거] 문장이 통과한다.
+  const body = ["## a-pioneer", "", "[근거] 각주처럼 보이지만 코드다. `[^a-src]`"].join("\n");
+  const { findings } = run(body);
+  assert.ok(rulesOf(findings).includes(10), "[근거]인데 각주 없음으로 잡아야 한다");
+});
