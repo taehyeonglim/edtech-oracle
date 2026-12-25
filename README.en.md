@@ -413,3 +413,6 @@ Content was migrated from [edtech-pantheon](https://github.com/taehyeonglim/edte
 prose consists of editorial summaries written from the linked sources, not direct quotations. Primary
 materials (`raw/`) are not committed for copyright reasons; only the index is published via
 [`raw/MANIFEST.md`](raw/MANIFEST.md).
+
+The code is released under the [MIT License](LICENSE). Wiki prose, portrait images, and primary materials
+are not included.

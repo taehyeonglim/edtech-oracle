@@ -345,3 +345,5 @@ pantheon README가 공개한 P1 이슈를 그대로 물려받았다. 전체 목�
 ## 출처와 라이선스
 
 콘텐츠는 [edtech-pantheon](https://github.com/taehyeonglim/edtech-pantheon)에서 이관했다. 위키 본문은 직접 인용문이 아니라 연결된 출처를 바탕으로 작성한 편집 요약이다. 원자료(`raw/`)는 저작권 때문에 커밋하지 않으며 목록만 [`raw/MANIFEST.md`](raw/MANIFEST.md)로 공개한다.
+
+코드는 [MIT License](LICENSE)로 공개한다. 위키 본문, 초상 이미지, 원자료는 포함되지 않는다.
